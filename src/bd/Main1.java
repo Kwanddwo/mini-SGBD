@@ -57,6 +57,27 @@ public class Main1 {
 		jointure.close();
 		// Les lignes 10 et 20 ont chacune deux correspondances. La ligne 30 en a zéro.
 		System.out.println(nbResultats + " tuples obtenus, 4 attendus.");
+
+		TableMemoire gaucheVide = new TableMemoire(2);
+		TableMemoire droiteVide = new TableMemoire(2);
+		verifierJointureVide("Table gauche vide", gaucheVide, droite);
+		verifierJointureVide("Table droite vide", gauche, droiteVide);
+		verifierJointureVide("Deux tables vides", gaucheVide, droiteVide);
+	}
+
+	private static void verifierJointureVide(String cas, TableMemoire gauche, TableMemoire droite) {
+		Operateur jointure = new JointureDoubleBoucle(
+				new FullScanTableMemoire(gauche), new FullScanTableMemoire(droite), 1, 0);
+		jointure.open();
+		try {
+			Tuple resultat = jointure.next();
+			if (resultat != null) {
+				throw new AssertionError(cas + " a produit un tuple inattendu : " + resultat);
+			}
+		} finally {
+			jointure.close();
+		}
+		System.out.println(cas + " (0 tuple obtenu).");
 	}
 
 	private static void ajouterLigne(TableMemoire table, int a0, int a1) {
