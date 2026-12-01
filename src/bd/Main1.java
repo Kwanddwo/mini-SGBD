@@ -1,8 +1,13 @@
 package bd;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+
 public class Main1 {
 
-	public static void main(String[] args) {
+	public static void main(String[] args) throws IOException {
 		// Création des données
 		TableMemoire r = new TableMemoire(5);
 		r.randomize(500);
@@ -63,6 +68,10 @@ public class Main1 {
 		verifierJointureVide("Table gauche vide", gaucheVide, droite);
 		verifierJointureVide("Table droite vide", gauche, droiteVide);
 		verifierJointureVide("Deux tables vides", gaucheVide, droiteVide);
+
+		testerTableDisque("Table vide", new int[0][2]);
+		testerTableDisque("Un tuple", new int[][] {{10, -2}});
+		testerTableDisque("Trois tuples", new int[][] {{10, -2}, {20, 7}, {30, 0}});
 	}
 
 	private static void verifierJointureVide(String cas, TableMemoire gauche, TableMemoire droite) {
@@ -85,6 +94,50 @@ public class Main1 {
 		ligne.att[0] = a0;
 		ligne.att[1] = a1;
 		table.valeurs.add(ligne);
+	}
+
+	private static void testerTableDisque(String nom, int[][] lignes) throws IOException {
+		Path fichier = Files.createTempFile("mini-sgbd-", ".bin");
+		try {
+			int nbAtt = 2;
+			TableDisque table = new TableDisque(fichier.toString(), nbAtt);
+			for (int[] valeurs : lignes) {
+				Tuple tuple = new Tuple(nbAtt);
+				tuple.att[0] = valeurs[0];
+				tuple.att[1] = valeurs[1];
+				table.ajouter(tuple);
+			}
+
+			long tailleAttendue = (long) lignes.length * nbAtt * Integer.BYTES;
+			if (Files.size(fichier) != tailleAttendue) {
+				throw new AssertionError(nom + " - taille du fichier incorrecte");
+			}
+
+			Operateur scan = new FullScanDisque(table);
+			verifierParcours(scan, lignes);
+			verifierParcours(scan, lignes);
+			System.out.println(nom + " OK (deux parcours).");
+		} finally {
+			Files.deleteIfExists(fichier);
+		}
+	}
+
+	private static void verifierParcours(Operateur scan, int[][] lignes) {
+		scan.open();
+		try {
+			for (int[] attendu : lignes) {
+				Tuple lu = scan.next();
+				if (lu == null || !Arrays.equals(attendu, lu.att)) {
+					throw new AssertionError("Tuple attendu " + Arrays.toString(attendu)
+							+ ", obtenu " + lu);
+				}
+			}
+			if (scan.next() != null) {
+				throw new AssertionError("Tuple supplémentaire en fin de parcours");
+			}
+		} finally {
+			scan.close();
+		}
 	}
 
 }
