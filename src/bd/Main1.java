@@ -24,6 +24,15 @@ public class Main1 {
 			System.out.println(res);
 		}
 		req.close();
+
+		Projection p = new Projection(g, new int[]{1, 2, 3});
+		req = p;
+		System.out.println(req.toString());
+		req.open();
+		while((res = req.next())!=null) {
+			System.out.println(res);
+		}
+		req.close();
 		
 		// Exécution de la requête FullScan de toute la table
 		req = t; // Définition de la requête
