@@ -13,6 +13,10 @@ public class FullScanDisque implements Operateur {
 	public TableDisque table;
 	public RandomAccessFile fichier;
 
+	private int appelsNext;
+	private int tuplesDecodes;
+	private int blocsCharges;
+
 	private final int nbTuplesParBloc;
 	private final int tailleTuple;
 	private final byte[] bloc;
@@ -23,6 +27,8 @@ public class FullScanDisque implements Operateur {
 	}
 
 	public FullScanDisque(TableDisque table, int nbTuplesParBloc) {
+		this.appelsNext = this.tuplesDecodes = this.blocsCharges = 0;
+
 		if (nbTuplesParBloc <= 0) {
 			throw new IllegalArgumentException("Le nombre de tuples par bloc doit être positif.");
 		}
@@ -69,6 +75,7 @@ public class FullScanDisque implements Operateur {
 
 	@Override
 	public Tuple next() {
+		appelsNext++;
 		if (fichier == null) {
 			throw new IllegalStateException("Appelle open() avant next().");
 		}
@@ -82,6 +89,9 @@ public class FullScanDisque implements Operateur {
 				if (lus % tailleTuple != 0) {
 					throw new EOFException("Fichier tronqué : tuple incomplet.");
 				}
+
+				blocsCharges++;
+
 				tampon.clear().limit(lus);
 			}
 
@@ -89,6 +99,7 @@ public class FullScanDisque implements Operateur {
 			for (int i = 0; i < tuple.att.length; i++) {
 				tuple.att[i] = tampon.getInt();
 			}
+			tuplesDecodes++;
 			return tuple;
 		} catch (IOException e) {
 			throw new UncheckedIOException("Impossible de lire un tuple complet.", e);
@@ -109,5 +120,17 @@ public class FullScanDisque implements Operateur {
 
 	public int getNbTuplesParBloc() {
 		return nbTuplesParBloc;
+	}
+
+	public int getAppelsNext() {
+		return appelsNext;
+	}
+
+	public int getTuplesDecodes() {
+		return tuplesDecodes;
+	}
+
+	public int getBlocsCharges() {
+		return blocsCharges;
 	}
 }

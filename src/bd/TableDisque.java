@@ -9,6 +9,7 @@ public class TableDisque {
     public File fichier;
     public int nbAtt;
 
+    /** Crée une table vide : si le fichier existe déjà, son contenu est effacé. */
     public TableDisque(String chemin, int nbAtt) throws IOException {
         if (nbAtt <= 0) {
             throw new IllegalArgumentException("Le nombre d'attributs doit être positif.");
@@ -16,7 +17,9 @@ public class TableDisque {
 
         this.fichier = new File(chemin);
         this.nbAtt = nbAtt;
-        this.fichier.createNewFile();
+        try (RandomAccessFile f = new RandomAccessFile(this.fichier, "rw")) {
+            f.setLength(0);
+        }
     }
 
 	public void ajouter(Tuple t) throws IOException {

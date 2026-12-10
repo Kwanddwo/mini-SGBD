@@ -5,147 +5,186 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 
+/** Exemples d'exécution et tests des opérateurs (étapes 1 à 3). */
 public class Main1 {
 
 	public static void main(String[] args) throws IOException {
-		// Création des données
+		exempleFiltres();
+		testerProjection();
+		testerJointure();
+		testerTableDisque();
+		testerPlanSurDisque();
+		System.out.println();
+		System.out.println("Tous les tests sont passés.");
+	}
+
+	private static void exempleFiltres() {
+		titre("Exemple fourni : deux filtres sur 500 tuples aléatoires");
 		TableMemoire r = new TableMemoire(5);
 		r.randomize(500);
-		Tuple res = null; // Utile pour obtenir le résultat plus bas
 
-		
-		// Construction de la requête req
+		Operateur scan = new FullScanTableMemoire(r);
+		Operateur filtre1 = new FiltreEgalite(scan, 2, 5);
+		Operateur filtre2 = new FiltreEgalite(filtre1, 3, 4);
 
-		FullScanTableMemoire t = new FullScanTableMemoire(r);
-		FiltreEgalite f = new FiltreEgalite(t, 2, 5);
-		FiltreEgalite g = new FiltreEgalite(f, 3, 4);
-		Operateur req = g;
-
-		
-		// Execution de la requête
-		System.out.println(req.toString());
-		req.open();
-		while((res = req.next())!=null) {
-			System.out.println(res);
+		System.out.println(filtre2);
+		Tuple res;
+		filtre2.open();
+		while ((res = filtre2.next()) != null) {
+			System.out.println("  " + res);
 		}
-		req.close();
-		
-		// Exécution de la requête FullScan de toute la table
-		req = t; // Définition de la requête
-		// Exécution
-		System.out.println(req.toString());
-		req.open();
-		while((res = req.next())!=null) {
-			System.out.println(res);
-		}
-		req.close();
-
-		// Jointure sur la deuxième colonne de gauche et la première de droite.
-		TableMemoire gauche = new TableMemoire(2);
-		ajouterLigne(gauche, 10, 1);
-		ajouterLigne(gauche, 20, 1);
-		ajouterLigne(gauche, 30, 2);
-
-		TableMemoire droite = new TableMemoire(2);
-		ajouterLigne(droite, 1, 100);
-		ajouterLigne(droite, 1, 200);
-
-		Operateur jointure = new JointureDoubleBoucle(
-				new FullScanTableMemoire(gauche), new FullScanTableMemoire(droite), 1, 0);
-		System.out.println("Test de jointure (gauche.A1 = droite.A0)");
-		int nbResultats = 0;
-		jointure.open();
-		while ((res = jointure.next()) != null) {
-			System.out.println(res);
-			nbResultats++;
-		}
-		jointure.close();
-		// Les lignes 10 et 20 ont chacune deux correspondances. La ligne 30 en a zéro.
-		System.out.println(nbResultats + " tuples obtenus, 4 attendus.");
-
-		TableMemoire gaucheVide = new TableMemoire(2);
-		TableMemoire droiteVide = new TableMemoire(2);
-		verifierJointureVide("Table gauche vide", gaucheVide, droite);
-		verifierJointureVide("Table droite vide", gauche, droiteVide);
-		verifierJointureVide("Deux tables vides", gaucheVide, droiteVide);
-
-		testerTableDisque("Table vide", new int[0][2]);
-		testerTableDisque("Un tuple", new int[][] {{10, -2}});
-		testerTableDisque("Trois tuples", new int[][] {{10, -2}, {20, 7}, {30, 0}});
+		filtre2.close();
 	}
 
-	private static void verifierJointureVide(String cas, TableMemoire gauche, TableMemoire droite) {
-		Operateur jointure = new JointureDoubleBoucle(
-				new FullScanTableMemoire(gauche), new FullScanTableMemoire(droite), 1, 0);
-		jointure.open();
-		try {
-			Tuple resultat = jointure.next();
-			if (resultat != null) {
-				throw new AssertionError(cas + " a produit un tuple inattendu : " + resultat);
-			}
-		} finally {
-			jointure.close();
-		}
-		System.out.println(cas + " (0 tuple obtenu).");
+	private static void testerProjection() {
+		titre("Étape 1 : projection");
+		TableMemoire t = table(4, new int[][] {{12, 4, 8, 25}, {7, 1, 3, 9}, {12, 5, 8, 30}});
+
+		Operateur exemple = new Projection(new FullScanTableMemoire(t), new int[] {0, 2});
+		System.out.println(exemple);
+		// [12, 8] apparaît deux fois : pas de DISTINCT.
+		verifier("Doublons conservés", exemple, new int[][] {{12, 8}, {7, 3}, {12, 8}});
+		verifier("Ordre demandé respecté",
+				new Projection(new FullScanTableMemoire(t), new int[] {3, 0}),
+				new int[][] {{25, 12}, {9, 7}, {30, 12}});
+		verifier("Projection d'une table vide",
+				new Projection(new FullScanTableMemoire(new TableMemoire(4)), new int[] {0, 2}),
+				new int[0][]);
 	}
 
-	private static void ajouterLigne(TableMemoire table, int a0, int a1) {
-		Tuple ligne = new Tuple(2);
-		ligne.att[0] = a0;
-		ligne.att[1] = a1;
-		table.valeurs.add(ligne);
+	private static void testerJointure() {
+		titre("Étape 2 : jointure double boucle (gauche.A1 = droite.A0)");
+		// Les lignes 10 et 20 ont chacune deux correspondances, la ligne 30 aucune.
+		TableMemoire gauche = table(2, new int[][] {{10, 1}, {20, 1}, {30, 2}});
+		TableMemoire droite = table(2, new int[][] {{1, 100}, {1, 200}, {3, 300}});
+		TableMemoire vide = new TableMemoire(2);
+
+		verifier("Clés répétées et sans correspondance", jointure(gauche, droite),
+				new int[][] {{10, 1, 1, 100}, {10, 1, 1, 200}, {20, 1, 1, 100}, {20, 1, 1, 200}});
+		verifier("Table gauche vide", jointure(vide, droite), new int[0][]);
+		verifier("Table droite vide", jointure(gauche, vide), new int[0][]);
+		verifier("Deux tables vides", jointure(vide, vide), new int[0][]);
 	}
 
-	private static void testerTableDisque(String nom, int[][] lignes) throws IOException {
+	private static void testerTableDisque() throws IOException {
+		titre("Étape 3 : table disque");
+		testerEcritureLecture("Fichier vide", new int[0][]);
+		testerEcritureLecture("Un tuple", new int[][] {{10, -2}});
+		testerEcritureLecture("Trois tuples", new int[][] {{10, -2}, {20, 7}, {30, 0}});
+		testerRecreation();
+	}
+
+	private static void testerEcritureLecture(String nom, int[][] lignes) throws IOException {
 		Path fichier = Files.createTempFile("mini-sgbd-", ".bin");
 		try {
-			int nbAtt = 2;
-			TableDisque table = new TableDisque(fichier.toString(), nbAtt);
-			for (int[] valeurs : lignes) {
-				Tuple tuple = new Tuple(nbAtt);
-				tuple.att[0] = valeurs[0];
-				tuple.att[1] = valeurs[1];
-				table.ajouter(tuple);
-			}
+			TableDisque table = tableDisque(fichier, lignes);
+			verifierTaille(fichier, lignes.length * 2L * Integer.BYTES);
 
-			long tailleAttendue = (long) lignes.length * nbAtt * Integer.BYTES;
-			if (Files.size(fichier) != tailleAttendue) {
-				throw new AssertionError(nom + " - taille du fichier incorrecte");
+			// Les petits blocs forcent plusieurs rechargements du tampon.
+			for (int tailleBloc : new int[] {1, 2, 3, FullScanDisque.NB_TUPLES_PAR_BLOC_DEFAUT}) {
+				Operateur scan = new FullScanDisque(table, tailleBloc);
+				verifier(nom + ", blocs de " + tailleBloc, scan, lignes);
+				verifier(nom + ", blocs de " + tailleBloc + ", après réouverture", scan, lignes);
 			}
-
-			Operateur scan = new FullScanDisque(table);
-			verifierParcours(scan, lignes);
-			verifierParcours(scan, lignes);
-
-			// Blocs plus petits que la table : force plusieurs rechargements du tampon.
-			for (int nbTuplesParBloc : new int[] {1, 2, 3}) {
-				Operateur scanBloc = new FullScanDisque(table, nbTuplesParBloc);
-				verifierParcours(scanBloc, lignes);
-				verifierParcours(scanBloc, lignes);
-			}
-			System.out.println(nom + " OK (deux parcours, blocs de 1, 2, 3 et "
-					+ FullScanDisque.NB_TUPLES_PAR_BLOC_DEFAUT + " tuples).");
 		} finally {
 			Files.deleteIfExists(fichier);
 		}
 	}
 
-	private static void verifierParcours(Operateur scan, int[][] lignes) {
-		scan.open();
+	private static void testerRecreation() throws IOException {
+		Path fichier = Files.createTempFile("mini-sgbd-", ".bin");
 		try {
-			for (int[] attendu : lignes) {
-				Tuple lu = scan.next();
-				if (lu == null || !Arrays.equals(attendu, lu.att)) {
-					throw new AssertionError("Tuple attendu " + Arrays.toString(attendu)
-							+ ", obtenu " + lu);
-				}
-			}
-			if (scan.next() != null) {
-				throw new AssertionError("Tuple supplémentaire en fin de parcours");
-			}
+			tableDisque(fichier, new int[][] {{1, 2}, {3, 4}});
+			TableDisque table = tableDisque(fichier, new int[][] {{5, 6}});
+			verifier("Recréer une table efface l'ancien contenu", new FullScanDisque(table),
+					new int[][] {{5, 6}});
 		} finally {
-			scan.close();
+			Files.deleteIfExists(fichier);
 		}
 	}
 
+	private static void testerPlanSurDisque() throws IOException {
+		titre("Étapes 1 à 3 : filtre, projection et jointure sur des scans disque");
+		Path fichierG = Files.createTempFile("mini-sgbd-", ".bin");
+		Path fichierD = Files.createTempFile("mini-sgbd-", ".bin");
+		try {
+			TableDisque gauche = tableDisque(fichierG, new int[][] {{10, 1}, {20, 1}, {30, 2}});
+			TableDisque droite = tableDisque(fichierD, new int[][] {{1, 100}, {1, 200}, {2, 300}});
+
+			Operateur plan = new Projection(
+					new JointureDoubleBoucle(
+							new FiltreEgalite(new FullScanDisque(gauche), 1, 1),
+							new FullScanDisque(droite), 1, 0),
+					new int[] {0, 3});
+			verifier("Projection(Jointure(Filtre(scan), scan))", plan,
+					new int[][] {{10, 100}, {10, 200}, {20, 100}, {20, 200}});
+		} finally {
+			Files.deleteIfExists(fichierG);
+			Files.deleteIfExists(fichierD);
+		}
+	}
+
+	// ----- Outils -----
+
+	private static void titre(String texte) {
+		System.out.println();
+		System.out.println("=== " + texte + " ===");
+	}
+
+	private static Operateur jointure(TableMemoire gauche, TableMemoire droite) {
+		return new JointureDoubleBoucle(
+				new FullScanTableMemoire(gauche), new FullScanTableMemoire(droite), 1, 0);
+	}
+
+	private static Tuple tuple(int... valeurs) {
+		Tuple t = new Tuple(valeurs.length);
+		t.att = valeurs.clone();
+		return t;
+	}
+
+	private static TableMemoire table(int nbAtt, int[][] lignes) {
+		TableMemoire t = new TableMemoire(nbAtt);
+		for (int[] ligne : lignes) {
+			t.valeurs.add(tuple(ligne));
+		}
+		return t;
+	}
+
+	private static TableDisque tableDisque(Path fichier, int[][] lignes) throws IOException {
+		TableDisque t = new TableDisque(fichier.toString(), 2);
+		for (int[] ligne : lignes) {
+			t.ajouter(tuple(ligne));
+		}
+		return t;
+	}
+
+	/** Exécute l'opérateur, affiche ses tuples et les compare, dans l'ordre, à ceux attendus. */
+	private static void verifier(String nom, Operateur op, int[][] attendus) {
+		System.out.println(nom + " :");
+		op.open();
+		try {
+			for (int[] attendu : attendus) {
+				Tuple lu = op.next();
+				if (lu == null || !Arrays.equals(attendu, lu.att)) {
+					throw new AssertionError(nom + " : attendu " + Arrays.toString(attendu)
+							+ ", obtenu " + lu);
+				}
+				System.out.println("  " + lu);
+			}
+			Tuple enTrop = op.next();
+			if (enTrop != null) {
+				throw new AssertionError(nom + " : tuple inattendu " + enTrop);
+			}
+		} finally {
+			op.close();
+		}
+		System.out.println("  OK (" + attendus.length + " tuple(s))");
+	}
+
+	private static void verifierTaille(Path fichier, long attendue) throws IOException {
+		if (Files.size(fichier) != attendue) {
+			throw new AssertionError("Taille du fichier : attendu " + attendue
+					+ " octets, obtenu " + Files.size(fichier));
+		}
+	}
 }
