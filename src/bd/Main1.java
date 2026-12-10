@@ -116,7 +116,15 @@ public class Main1 {
 			Operateur scan = new FullScanDisque(table);
 			verifierParcours(scan, lignes);
 			verifierParcours(scan, lignes);
-			System.out.println(nom + " OK (deux parcours).");
+
+			// Blocs plus petits que la table : force plusieurs rechargements du tampon.
+			for (int nbTuplesParBloc : new int[] {1, 2, 3}) {
+				Operateur scanBloc = new FullScanDisque(table, nbTuplesParBloc);
+				verifierParcours(scanBloc, lignes);
+				verifierParcours(scanBloc, lignes);
+			}
+			System.out.println(nom + " OK (deux parcours, blocs de 1, 2, 3 et "
+					+ FullScanDisque.NB_TUPLES_PAR_BLOC_DEFAUT + " tuples).");
 		} finally {
 			Files.deleteIfExists(fichier);
 		}

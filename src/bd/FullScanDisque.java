@@ -1,19 +1,47 @@
 package bd;
 
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
 
 public class FullScanDisque implements Operateur {
 
-    public TableDisque table;
-    public RandomAccessFile fichier;
+	public static final int NB_TUPLES_PAR_BLOC_DEFAUT = 64;
 
-    public FullScanDisque(TableDisque table) {
-        this.table = table;
-    }
+	public TableDisque table;
+	public RandomAccessFile fichier;
 
-    @Override
+	private final int nbTuplesParBloc;
+	private final int tailleTuple;
+	private final byte[] bloc;
+	private final ByteBuffer tampon;
+
+	public FullScanDisque(TableDisque table) {
+		this(table, NB_TUPLES_PAR_BLOC_DEFAUT);
+	}
+
+	public FullScanDisque(TableDisque table, int nbTuplesParBloc) {
+		if (nbTuplesParBloc <= 0) {
+			throw new IllegalArgumentException("Le nombre de tuples par bloc doit être positif.");
+		}
+
+		this.table = table;
+		this.nbTuplesParBloc = nbTuplesParBloc;
+		this.tailleTuple = table.getNbAtt() * Integer.BYTES;
+
+		long tailleBloc = (long) nbTuplesParBloc * tailleTuple;
+		if (tailleBloc > Integer.MAX_VALUE - 8) {
+			throw new IllegalArgumentException("Bloc trop grand : " + tailleBloc + " octets.");
+		}
+
+		this.bloc = new byte[(int) tailleBloc];
+		this.tampon = ByteBuffer.wrap(bloc); // big-endian, comme writeInt
+		this.tampon.limit(0);
+	}
+
+	@Override
 	public void open() {
 		close();
 		try {
@@ -21,6 +49,7 @@ public class FullScanDisque implements Operateur {
 		} catch (IOException e) {
 			throw new UncheckedIOException("Impossible d'ouvrir la table en lecture.", e);
 		}
+		tampon.limit(0); // tampon vide : le prochain next() lit un bloc
 	}
 
 	@Override
@@ -45,17 +74,40 @@ public class FullScanDisque implements Operateur {
 		}
 
 		try {
-			if (fichier.getFilePointer() == fichier.length()) {
-				return null;
+			if (!tampon.hasRemaining()) {
+				int lus = lireBloc();
+				if (lus == 0) {
+					return null;
+				}
+				if (lus % tailleTuple != 0) {
+					throw new EOFException("Fichier tronqué : tuple incomplet.");
+				}
+				tampon.clear().limit(lus);
 			}
 
 			Tuple tuple = new Tuple(table.getNbAtt());
 			for (int i = 0; i < tuple.att.length; i++) {
-				tuple.att[i] = fichier.readInt();
+				tuple.att[i] = tampon.getInt();
 			}
 			return tuple;
 		} catch (IOException e) {
 			throw new UncheckedIOException("Impossible de lire un tuple complet.", e);
 		}
+	}
+
+	private int lireBloc() throws IOException {
+		int total = 0;
+		while (total < bloc.length) {
+			int n = fichier.read(bloc, total, bloc.length - total);
+			if (n == -1) {
+				break;
+			}
+			total += n;
+		}
+		return total;
+	}
+
+	public int getNbTuplesParBloc() {
+		return nbTuplesParBloc;
 	}
 }
