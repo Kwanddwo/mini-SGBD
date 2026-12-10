@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.StringJoiner;
+import java.util.List;
 
 public class Main1 {
 
@@ -50,6 +52,10 @@ public class Main1 {
 		ajouterLigne(droite, 1, 100);
 		ajouterLigne(droite, 1, 200);
 
+		System.out.println();
+		afficherTable("Table gauche (clé de jointure A1)", gauche);
+		afficherTable("Table droite (clé de jointure A0)", droite);
+
 		Operateur jointure = new JointureDoubleBoucle(
 				new FullScanTableMemoire(gauche), new FullScanTableMemoire(droite), 1, 0);
 		System.out.println("Test de jointure (gauche.A1 = droite.A0)");
@@ -72,6 +78,7 @@ public class Main1 {
 		testerTableDisque("Table vide", new int[0][2]);
 		testerTableDisque("Un tuple", new int[][] {{10, -2}});
 		testerTableDisque("Trois tuples", new int[][] {{10, -2}, {20, 7}, {30, 0}});
+		testerIndexHachage();
 	}
 
 	private static void verifierJointureVide(String cas, TableMemoire gauche, TableMemoire droite) {
@@ -96,8 +103,18 @@ public class Main1 {
 		table.valeurs.add(ligne);
 	}
 
+	private static void afficherTable(String titre, TableMemoire table) {
+		System.out.println(titre);
+		for (Tuple ligne : table.valeurs) {
+			System.out.println(ligne);
+		}
+	}
+
 	private static void testerTableDisque(String nom, int[][] lignes) throws IOException {
 		Path fichier = Files.createTempFile("mini-sgbd-", ".bin");
+		System.out.println();
+		System.out.println("Test disque - " + nom);
+		System.out.println("Fichier = " + fichier.toAbsolutePath());
 		try {
 			int nbAtt = 2;
 			TableDisque table = new TableDisque(fichier.toString(), nbAtt);
@@ -114,15 +131,16 @@ public class Main1 {
 			}
 
 			Operateur scan = new FullScanDisque(table);
-			verifierParcours(scan, lignes);
-			verifierParcours(scan, lignes);
-			System.out.println(nom + " OK (deux parcours).");
+			System.out.println("Tuples attendus           = " + Arrays.deepToString(lignes));
+			System.out.println("Première lecture          = " + verifierParcours(scan, lignes));
+			System.out.println("Lecture après réouverture = " + verifierParcours(scan, lignes));
 		} finally {
 			Files.deleteIfExists(fichier);
 		}
 	}
 
-	private static void verifierParcours(Operateur scan, int[][] lignes) {
+	private static String verifierParcours(Operateur scan, int[][] lignes) {
+		StringJoiner tuplesLus = new StringJoiner(", ", "[", "]");
 		scan.open();
 		try {
 			for (int[] attendu : lignes) {
@@ -131,12 +149,59 @@ public class Main1 {
 					throw new AssertionError("Tuple attendu " + Arrays.toString(attendu)
 							+ ", obtenu " + lu);
 				}
+				tuplesLus.add(Arrays.toString(lu.att));
 			}
 			if (scan.next() != null) {
 				throw new AssertionError("Tuple supplémentaire en fin de parcours");
 			}
+			return tuplesLus.toString();
 		} finally {
 			scan.close();
+		}
+	}
+
+	private static void testerIndexHachage() throws IOException {
+		Path fichier = Files.createTempFile("mini-sgbd-index-", ".bin");
+		try {
+			TableDisque table = new TableDisque(fichier.toString(), 2);
+			int[][] lignes = {{12, 100}, {7, 200}, {12, 300}, {12, 400}};
+
+			for (int[] valeurs : lignes) {
+				Tuple tuple = new Tuple(2);
+				tuple.att = valeurs;
+				table.ajouter(tuple);
+			}
+
+			IndexHachage index = new IndexHachage(table, 0);
+			List<Long> positions12 = index.rechercher(12);
+			List<Long> positions99 = index.rechercher(99);
+
+			System.out.println("Clé 12 -> " + positions12 + " (attendu : [0, 2, 3])");
+			System.out.println("Clé 99 -> " + positions99 + " (attendu : [])");
+
+			if (!positions12.equals(Arrays.asList(0L, 2L, 3L)) || !positions99.isEmpty()) {
+				throw new AssertionError("Résultats incorrects pour l'index par hachage");
+			}
+
+			TableMemoire gauche = new TableMemoire(2);
+			ajouterLigne(gauche, 10, 12);
+			ajouterLigne(gauche, 20, 99);
+			ajouterLigne(gauche, 30, 12);
+
+			int[][] attendus = {
+				{10, 12, 12, 100}, {10, 12, 12, 300}, {10, 12, 12, 400},
+				{30, 12, 12, 100}, {30, 12, 12, 300}, {30, 12, 12, 400}
+			};
+
+			Operateur indexee = new JointureIndexee(
+					new FullScanTableMemoire(gauche), 1, table, index);
+			Operateur doubleBoucle = new JointureDoubleBoucle(
+					new FullScanTableMemoire(gauche), new FullScanDisque(table), 1, 0);
+
+			System.out.println("Jointure indexée = " + verifierParcours(indexee, attendus));
+			System.out.println("Double boucle    = " + verifierParcours(doubleBoucle, attendus));
+		} finally {
+			Files.deleteIfExists(fichier);
 		}
 	}
 

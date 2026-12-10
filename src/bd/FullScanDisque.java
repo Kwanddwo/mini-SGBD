@@ -38,6 +38,28 @@ public class FullScanDisque implements Operateur {
 		}
 	}
 
+	public Tuple lireTuple(long numeroTuple) {
+		if (fichier == null) {
+			throw new IllegalStateException("Appelle open() avant lireTuple().");
+		}
+		if (numeroTuple < 0) {
+			throw new IllegalArgumentException("Numéro de tuple négatif");
+		}
+
+		long tailleTuple = (long) table.getNbAtt() * Integer.BYTES;
+		try {
+			fichier.seek(Math.multiplyExact(numeroTuple, tailleTuple));
+		} catch (IOException e) {
+			throw new UncheckedIOException("Impossible de positionner le fichier", e);
+		}
+
+		Tuple tuple = next();
+		if (tuple == null) {
+			throw new IllegalStateException("Position absente du fichier : " + numeroTuple);
+		}
+		return tuple;
+	}
+
 	@Override
 	public Tuple next() {
 		if (fichier == null) {
