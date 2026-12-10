@@ -73,6 +73,29 @@ public class FullScanDisque implements Operateur {
 		}
 	}
 
+	/** Accès direct : renvoie le tuple numéro i, situé à l'octet i × nbAtt × 4. */
+	public Tuple lireTuple(long numeroTuple) {
+		if (fichier == null) {
+			throw new IllegalStateException("Appelle open() avant lireTuple().");
+		}
+		if (numeroTuple < 0) {
+			throw new IllegalArgumentException("Numéro de tuple négatif");
+		}
+
+		try {
+			fichier.seek(Math.multiplyExact(numeroTuple, (long) tailleTuple));
+		} catch (IOException e) {
+			throw new UncheckedIOException("Impossible de positionner le fichier", e);
+		}
+		tampon.limit(0); // le tampon correspond à l'ancienne position : on le vide
+
+		Tuple tuple = next();
+		if (tuple == null) {
+			throw new IllegalStateException("Position absente du fichier : " + numeroTuple);
+		}
+		return tuple;
+	}
+
 	@Override
 	public Tuple next() {
 		appelsNext++;
