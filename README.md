@@ -274,8 +274,6 @@ Il faudrait pour cela que les opérateurs donnent accès à leurs sources et à 
 
 ## Utilisation de l'IA
 
-> **À compléter par le binôme avant le rendu** : les autres usages de l'IA, s'il y en a eu, et la proportion qu'elle représente dans l'ensemble du travail.
-
 Avec Claude Code, à la fin du projet :
 
 - résolution du conflit de fusion entre la lecture par blocs et la jointure indexée ;
